@@ -28,6 +28,7 @@ static BOOL valid(PixelSize s) {
 @property(strong) CGVirtualDisplay *screen;
 @property NSInteger generation;
 @property BOOL preview;
+@property BOOL removing;
 @property PixelSize previous;
 @property NSInteger previousIndex;
 @end
@@ -93,6 +94,8 @@ static BOOL valid(PixelSize s) {
     if (!self.screen || !CGDisplayIsOnline(self.screen.displayID)) {
         self.screen = nil;
         if (![self connect]) {
+            self.removing = NO;
+            self.preview = NO;
             [self warn:tr(@"无法创建虚拟显示器。", @"Could not create the virtual display.")];
             return;
         }
@@ -108,6 +111,12 @@ static BOOL valid(PixelSize s) {
     BOOL ready = matches(current,sizes[i]) && CGDisplayIsActive(did);
     if (current) CGDisplayModeRelease(current);
     if (ready) {
+        if (self.removing) {
+            self.removing = NO;
+            sizes[count] = (PixelSize){0,0};
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"width"];
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"height"];
+        }
         if (self.preview) {
             if (![self confirmSize]) { [self restore]; return; }
             self.preview = NO;
@@ -118,6 +127,7 @@ static BOOL valid(PixelSize s) {
         return;
     }
     if (!left) {
+        self.removing = NO;
         if (self.preview) [self restore];
         [self warn:tr(@"系统未切换到此尺寸，请选择其他分辨率。", @"Mode unavailable. Choose another resolution.")];
         return;
@@ -133,8 +143,8 @@ static BOOL valid(PixelSize s) {
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
-    if (self.preview) return;
     [menu removeAllItems];
+    if (self.preview || self.removing) return;
     CGDisplayModeRef current = self.screen ? CGDisplayCopyDisplayMode(self.screen.displayID) : NULL;
     for (NSInteger i=0; i<count; i++) {
         if (i==0 || i==5) {
@@ -156,12 +166,23 @@ static BOOL valid(PixelSize s) {
         saved.state = matches(current,s);
     }
     [menu addItemWithTitle:tr(@"自定义…",@"Custom…") action:@selector(custom:) keyEquivalent:@""].target = self;
+    if (valid(sizes[count])) {
+        [menu addItemWithTitle:tr(@"删除自定义分辨率",@"Remove Custom Size") action:@selector(removeCustom:) keyEquivalent:@""].target = self;
+    }
     if (current) CGDisplayModeRelease(current);
     [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *login = [menu addItemWithTitle:tr(@"登录时启动",@"Launch at Login") action:@selector(toggleLogin:) keyEquivalent:@""];
     login.target = self;
     login.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
     [menu addItemWithTitle:tr(@"退出并恢复原屏幕",@"Quit & Restore Display") action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
+}
+
+- (void)removeCustom:(id)sender {
+    if (self.preview || self.removing || !valid(sizes[count])) return;
+    NSInteger selected = [NSUserDefaults.standardUserDefaults integerForKey:@"preset"];
+    // Only forget the saved size after a preset is confirmed active.
+    self.removing = YES;
+    [self selectIndex:selected >= 0 && selected < count ? selected : 1];
 }
 
 - (void)choose:(NSMenuItem *)sender {
@@ -241,8 +262,19 @@ static BOOL valid(PixelSize s) {
 }
 @end
 
-int main(void) {
+int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc == 2 && strcmp(argv[1], "--check") == 0) {
+            if (!NSClassFromString(@"CGVirtualDisplay") || !NSClassFromString(@"CGVirtualDisplaySettings")) return 1;
+            for (NSInteger i=0; i<count; i++) {
+                if (!valid(sizes[i])) return 1;
+                for (NSInteger j=0; j<i; j++)
+                    if (sizes[i].w==sizes[j].w && sizes[i].h==sizes[j].h) return 1;
+            }
+            if (valid((PixelSize){4096,4096}) || !valid((PixelSize){1360,850})) return 1;
+            puts("SmallScreen: OK");
+            return 0;
+        }
         NSApplication *app = NSApplication.sharedApplication;
         Controller *controller = [Controller new];
         app.delegate = controller;
