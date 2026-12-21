@@ -32,8 +32,11 @@ jobs:
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
       - name: Publish the exact tested artifacts
         run: |
-          gh run download "$RUN_ID" -n SmallScreen-universal
+          gh run download "$RUN_ID" -n SmallScreen-packages
           sha256sum -c SHA256SUMS.txt
-          base="SmallScreen-${TAG#v}-universal-unnotarized"
-          gh release upload "$TAG" "$base.dmg" "$base.zip" SHA256SUMS.txt --clobber
+          for arch in arm64 x86_64; do
+            test -f "SmallScreen-${TAG#v}-$arch-unnotarized.dmg"
+            test -f "SmallScreen-${TAG#v}-$arch-unnotarized.zip"
+          done
+          gh release upload "$TAG" *.dmg *.zip SHA256SUMS.txt --clobber
           gh release edit "$TAG" --draft=false

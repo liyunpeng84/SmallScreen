@@ -11,8 +11,22 @@ for n in [16, 32, 128, 256, 512] {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current!.cgContext.scaleBy(x: CGFloat(px)/512, y: CGFloat(px)/512)
         let tile = NSBezierPath(roundedRect: NSRect(x: 32,y: 32,width: 448,height: 448), xRadius: 102,yRadius: 102)
-        NSGradient(starting: NSColor(red: 0.1,green: 0.18,blue: 0.60,alpha: 1),
-                   ending: NSColor(red: 0.06,green: 0.68,blue: 0.87,alpha: 1))!.draw(in: tile, angle: 58)
+        // Use a deterministic gradient without per-pixel dithering so PNG compresses well.
+        NSColor.white.setFill()
+        tile.fill()
+        NSGraphicsContext.current!.flushGraphics()
+        for y in 0..<px {
+            let row = rep.bitmapData! + y * rep.bytesPerRow
+            for x in 0..<px {
+                let pixel = row + 4 * x
+                let alpha = Int(pixel[3])
+                if alpha == 0 { continue }
+                let step = max(0, min(256, ((px-y)*512/px - 32)*256/448))
+                pixel[0] = UInt8((26 - step*10/256)*alpha/255)
+                pixel[1] = UInt8((46 + step*127/256)*alpha/255)
+                pixel[2] = UInt8((153 + step*69/256)*alpha/255)
+            }
+        }
         NSColor.white.set()
         let frame = NSBezierPath(roundedRect: NSRect(x: 98,y: 173,width: 316,height: 206), xRadius: 24,yRadius: 24)
         frame.lineWidth = 24
